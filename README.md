@@ -5,6 +5,7 @@ A PyTorch-based image content moderation system that classifies images as **safe
 ## Features
 
 - **Content Moderation**: Classifies images as safe or unsafe with confidence scores
+- **No GPU Required**: Runs entirely on CPU — inference in ~50ms, training on thousands of images
 - **Web Interface**: Upload images via drag-and-drop for instant predictions
 - **Training Pipeline**: Train on your own dataset with data augmentation and label smoothing
 - **API**: RESTful API for programmatic access
