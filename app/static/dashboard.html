@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Image Moderation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Navigation -->
+    <nav class="bg-white shadow-sm border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <div class="flex-shrink-0 flex items-center">
+                        <svg class="h-8 w-8 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                        </svg>
+                        <span class="ml-2 text-xl font-bold text-gray-900">ModerateAI</span>
+                    </div>
+                    <div class="ml-10 flex space-x-4">
+                        <a href="/" class="px-3 py-2 rounded-md text-sm font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-100">Upload</a>
+                        <a href="/static/dashboard.html" class="px-3 py-2 rounded-md text-sm font-medium bg-blue-50 text-blue-700">Dashboard</a>
+                        <a href="/static/history.html" class="px-3 py-2 rounded-md text-sm font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-100">History</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-8">
+        <h1 class="text-3xl font-bold text-gray-900 mb-8">Model Dashboard</h1>
+
+        <!-- Model Versions -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-900 mb-4">Model Versions</h2>
+            <div id="models-loading" class="text-center py-4 hidden">
+                <div class="spinner mx-auto"></div>
+            </div>
+            <div id="models-list">
+                <div class="animate-pulse flex space-x-4">
+                    <div class="flex-1 space-y-2 py-1">
+                        <div class="h-4 bg-gray-200 rounded w-3/4"></div>
+                        <div class="h-4 bg-gray-200 rounded w-1/2"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Training Metrics Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            <!-- Loss Chart -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                <h2 class="text-xl font-semibold text-gray-900 mb-4">Training & Validation Loss</h2>
+                <canvas id="lossChart" height="250"></canvas>
+                <p class="mt-4 text-sm text-gray-500 text-center" id="lossStatus">
+                    No training metrics available yet. Train a model to see charts.
+                </p>
+            </div>
+            
+            <!-- Accuracy Chart -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                <h2 class="text-xl font-semibold text-gray-900 mb-4">Training & Validation Accuracy</h2>
+                <canvas id="accuracyChart" height="250"></canvas>
+                <p class="mt-4 text-sm text-gray-500 text-center" id="accuracyStatus">
+                    No training metrics available yet. Train a model to see charts.
+                </p>
+            </div>
+        </div>
+
+        <!-- Loading indicator for charts -->
+        <div id="metrics-loading" class="text-center py-8 hidden">
+            <div class="spinner mx-auto"></div>
+            <p class="mt-2 text-sm text-gray-500">Loading metrics...</p>
+        </div>
+    </main>
+
+    <style>
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+
+    <script>
+        let lossChart = null;
+        let accuracyChart = null;
+
+        // Load models on page load
+        document.addEventListener('DOMContentLoaded', loadModels);
+
+        async function loadModels() {
+            const loadingEl = document.getElementById('models-loading');
+            const modelsList = document.getElementById('models-list');
+            
+            loadingEl.classList.remove('hidden');
+            modelsList.innerHTML = '';
+            
+            try {
+                const response = await fetch('/api/v1/models');
+                if (!response.ok) throw new Error('Failed to fetch models');
+                
+                const data = await response.json();
+                
+                if (data.models && data.models.length > 0) {
+                    modelsList.innerHTML = `
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Version</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Architecture</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Classes</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Val Accuracy</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">F1 Score</th>
+                                        <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200">
+                                    ${data.models.map(m => `
+                                        <tr class="hover:bg-gray-50 model-row" data-version="${m.version}">
+                                            <td class="px-4 py-2 text-sm font-medium text-gray-900 model-version">${m.version}</td>
+                                            <td class="px-4 py-2 text-sm text-gray-500">${m.architecture}</td>
+                                            <td class="px-4 py-2 text-sm text-gray-500">${m.class_names?.join(', ') || m.num_classes + ' classes'}</td>
+                                            <td class="px-4 py-2 text-sm text-gray-500">${m.val_accuracy ? (m.val_accuracy * 100).toFixed(1) + '%' : 'N/A'}</td>
+                                            <td class="px-4 py-2 text-sm text-gray-500">${m.val_f1_score ? m.val_f1_score.toFixed(4) : 'N/A'}</td>
+                                            <td class="px-4 py-2 text-sm">
+                                                <button onclick="fetchMetrics('${m.version}')" class="text-blue-600 hover:text-blue-800 font-medium">View Metrics</button>
+                                            </td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+                    
+                    // Auto-load metrics for the first model
+                    await fetchMetrics(data.models[0].version);
+                } else {
+                    modelsList.innerHTML = '<p class="text-gray-500 text-center py-4">No models trained yet. Run training to see models here.</p>';
+                }
+            } catch (e) {
+                modelsList.innerHTML = '<p class="text-gray-500 text-center py-4">Failed to load models. Supabase may not be configured.</p>';
+            } finally {
+                loadingEl.classList.add('hidden');
+            }
+        }
+
+        async function fetchMetrics(modelVersion) {
+            const loadingEl = document.getElementById('metrics-loading');
+            loadingEl.classList.remove('hidden');
+            
+            try {
+                const response = await fetch(`/api/v1/metrics/${modelVersion}`);
+                if (!response.ok) throw new Error('No metrics found');
+                
+                const data = await response.json();
+                if (data.metrics && data.metrics.length > 0) {
+                    renderCharts(data.metrics);
+                    document.getElementById('lossStatus').classList.add('hidden');
+                    document.getElementById('accuracyStatus').classList.add('hidden');
+                }
+            } catch (e) {
+                console.log('No metrics available:', e.message);
+            } finally {
+                loadingEl.classList.add('hidden');
+            }
+        }
+
+        function renderCharts(metrics) {
+            const epochs = metrics.map(m => m.epoch);
+            const trainLoss = metrics.map(m => m.train_loss);
+            const valLoss = metrics.map(m => m.val_loss);
+            const trainAcc = metrics.map(m => m.train_accuracy);
+            const valAcc = metrics.map(m => m.val_accuracy);
+
+            // Loss Chart
+            const lossCtx = document.getElementById('lossChart').getContext('2d');
+            if (lossChart) lossChart.destroy();
+            
+            lossChart = new Chart(lossCtx, {
+                type: 'line',
+                data: {
+                    labels: epochs,
+                    datasets: [
+                        {
+                            label: 'Training Loss',
+                            data: trainLoss,
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            tension: 0.3,
+                            fill: true,
+                        },
+                        {
+                            label: 'Validation Loss',
+                            data: valLoss,
+                            borderColor: '#ef4444',
+                            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                            tension: 0.3,
+                            fill: true,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Loss' }
+                        },
+                        x: {
+                            title: { display: true, text: 'Epoch' }
+                        }
+                    }
+                }
+            });
+
+            // Accuracy Chart
+            const accCtx = document.getElementById('accuracyChart').getContext('2d');
+            if (accuracyChart) accuracyChart.destroy();
+            
+            accuracyChart = new Chart(accCtx, {
+                type: 'line',
+                data: {
+                    labels: epochs,
+                    datasets: [
+                        {
+                            label: 'Training Accuracy',
+                            data: trainAcc,
+                            borderColor: '#22c55e',
+                            backgroundColor: 'rgba(34, 197, 94, 0.1)',
+                            tension: 0.3,
+                            fill: true,
+                        },
+                        {
+                            label: 'Validation Accuracy',
+                            data: valAcc,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            tension: 0.3,
+                            fill: true,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        }
+                    },
+                    scales: {
+                        y: {
+                            min: 0,
+                            max: 1,
+                            title: { display: true, text: 'Accuracy' }
+                        },
+                        x: {
+                            title: { display: true, text: 'Epoch' }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
